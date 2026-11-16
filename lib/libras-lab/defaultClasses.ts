@@ -203,4 +203,29 @@ export const INITIAL_LIBRAS_CLASSES: LibrasSignClass[] = [
     createdAt: '2026-03-01T10:00:00.000Z',
     updatedAt: '2026-03-01T10:00:00.000Z',
   },
+  {
+    id: 'LIBRAS_TRISTE',
+    name: 'Triste',
+    gloss: 'TRISTE',
+    description:
+      'Sinal que expressa tristeza ou estado emocional negativo. A Expressão Não-Manual (ENM) é obrigatória e parte constitutiva do sinal.',
+    linguisticNotes: {
+      configurationHand:
+        'Dedo indicador semiflexionado (configuração G fechada / mão em gancho), demais dedos dobrados sobre a palma, polegar apoiado lateralmente.',
+      articulationPoint:
+        'Queixo / mento — a ponta do indicador toca levemente a região do queixo. PA facial: oclusão parcial com o rosto é esperada.',
+      movement:
+        'Leve movimento descendente a partir do queixo (deslizamento do indicador para baixo) ou toque estático com leve tremor descendente do pulso.',
+      orientation:
+        'Palma voltada lateralmente em direção ao rosto; dorso da mão voltado para fora.',
+      nonManualExpressions:
+        'ENM OBRIGATÓRIA: sobrancelhas franzidas e abaixadas, canto dos lábios voltado para baixo, testa franzida. A ausência da expressão facial compromete o significado do sinal.',
+      twoHanded: false,
+    },
+    validatedBy: 'Equipe de Acessibilidade & Consultoria Linguística em Libras (Echomind)',
+    validationStatus: 'validated',
+    category: 'emocional',
+    createdAt: '2026-11-16T12:30:00.000Z',
+    updatedAt: '2026-11-16T12:30:00.000Z',
+  },
 ];

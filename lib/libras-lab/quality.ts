@@ -4,9 +4,37 @@
  *
  * Avalia os critérios obrigatórios de qualidade de uma amostra antes
  * de permitir a sua gravação/aprovação no dataset.
+ *
+ * Sinais cujo Ponto de Articulação (PA) é próximo ao rosto/cabeça recebem
+ * critérios adaptados de detecção, pois o MediaPipe perde landmarks com maior
+ * frequência quando a mão se sobrepõe ao rosto.
  */
 
 import { TemporalFrame, LibrasSignClass, QualityMetrics, QualityCheckDetail } from './types';
+
+// Palavras-chave no PA que indicam proximidade ao rosto/cabeça.
+// Quando identificadas, o minDetectionRate é reduzido automaticamente.
+const FACIAL_PA_KEYWORDS = [
+  'queixo', 'mento', 'rosto', 'face', 'nariz', 'boca', 'testa',
+  'têmpora', 'tempora', 'cabeça', 'cabeca', 'orelha', 'olho',
+  'bochecha', 'lábio', 'labio', 'fronte',
+];
+
+/**
+ * Detecta se o Ponto de Articulação da classe é próximo ao rosto/cabeça.
+ * Se for, retorna um threshold de detecção mais tolerante (0.45 em vez de 0.65).
+ */
+function resolveDetectionThreshold(
+  selectedClass: LibrasSignClass | null,
+  defaultThreshold: number
+): { threshold: number; isFacialPA: boolean } {
+  const pa = selectedClass?.linguisticNotes?.articulationPoint?.toLowerCase() || '';
+  const isFacialPA = FACIAL_PA_KEYWORDS.some((kw) => pa.includes(kw));
+  return {
+    threshold: isFacialPA ? Math.min(defaultThreshold, 0.45) : defaultThreshold,
+    isFacialPA,
+  };
+}
 
 export interface QualityEvaluationParams {
   frames: TemporalFrame[];
@@ -27,6 +55,11 @@ export function evaluateSampleQuality({
   minDetectionRate = 0.65,
   maxAcceptableGapMs = 400,
 }: QualityEvaluationParams): QualityMetrics {
+  // Adapta o threshold de detecção ao PA da classe (sinais faciais são mais tolerantes)
+  const { threshold: effectiveDetectionRate, isFacialPA } = resolveDetectionThreshold(
+    selectedClass,
+    minDetectionRate
+  );
   const rejectionReasons: string[] = [];
 
   // 1. Checagem de Classe Selecionada
@@ -131,29 +164,39 @@ export function evaluateSampleQuality({
   }
 
   const handDetectionRate = frameCount > 0 ? Number((framesWithHand / frameCount).toFixed(3)) : 0;
-  const detectionRatePassed = handDetectionRate >= minDetectionRate;
+  const detectionRatePassed = handDetectionRate >= effectiveDetectionRate;
+
+  // Mensagem explica se o critério foi relaxado por ser sinal facial
+  const detectionRateThresholdLabel = `${(effectiveDetectionRate * 100).toFixed(0)}%${isFacialPA ? ' (critério adaptado — PA facial)' : ''}`;
   const detectionRateCheck: QualityCheckDetail = {
     passed: detectionRatePassed,
     message: detectionRatePassed
-      ? `Mãos detectadas em ${(handDetectionRate * 100).toFixed(1)}% dos frames gravados.`
-      : `Detecção de mãos instável: apenas ${(handDetectionRate * 100).toFixed(1)}% dos frames contêm mãos (mínimo: ${(minDetectionRate * 100).toFixed(0)}%).`,
+      ? `Mãos detectadas em ${(handDetectionRate * 100).toFixed(1)}% dos frames gravados.${isFacialPA ? ' (threshold reduzido para PA facial)' : ''}`
+      : `Detecção de mãos instável: apenas ${(handDetectionRate * 100).toFixed(1)}% dos frames contêm mãos (mínimo: ${detectionRateThresholdLabel}).`,
     metricValue: handDetectionRate,
   };
   if (!detectionRatePassed) {
-    rejectionReasons.push('Mãos não foram detectadas na maior parte do tempo. Posicione as mãos no campo de visão iluminado.');
+    rejectionReasons.push(
+      isFacialPA
+        ? `Mãos não detectadas suficientemente (${(handDetectionRate * 100).toFixed(0)}% < ${(effectiveDetectionRate * 100).toFixed(0)}%). Dica: para sinais no rosto, posicione a câmera de frente e use boa iluminação frontal.`
+        : 'Mãos não foram detectadas na maior parte do tempo. Posicione as mãos no campo de visão iluminado.'
+    );
   }
 
   // 5. Interrupções / Gaps excessivos
-  const noGapsPassed = maxGapMs <= maxAcceptableGapMs;
+  // Para sinais com PA facial, o gap máximo tolerado é maior (700ms vs 400ms)
+  // porque a oclusão da mão com o rosto é fisicamente inevitável durante o sinal.
+  const effectiveMaxGapMs = isFacialPA ? Math.max(maxAcceptableGapMs, 700) : maxAcceptableGapMs;
+  const noGapsPassed = maxGapMs <= effectiveMaxGapMs;
   const noGapsCheck: QualityCheckDetail = {
     passed: noGapsPassed,
     message: noGapsPassed
-      ? `Sequência fluida sem gaps excessivos (maior salto sem detecção: ${maxGapMs}ms).`
-      : `Interrupção excessiva de rastreamento: perda de mãos por ${maxGapMs}ms consecutivos (máximo aceito: ${maxAcceptableGapMs}ms).`,
+      ? `Sequência fluida sem gaps excessivos (maior salto sem detecção: ${maxGapMs}ms).${isFacialPA ? ' (limite adaptado — PA facial)' : ''}`
+      : `Interrupção excessiva de rastreamento: perda de mãos por ${maxGapMs}ms consecutivos (máximo aceito: ${effectiveMaxGapMs}ms${isFacialPA ? ' — PA facial' : ''}).`,
     metricValue: maxGapMs,
   };
   if (!noGapsPassed) {
-    rejectionReasons.push(`A sequência sofreu cortes ou oclusão abrupta (${maxGapMs}ms sem detecção).`);
+    rejectionReasons.push(`A sequência sofreu oclusão excessiva (${maxGapMs}ms sem detecção).${isFacialPA ? ' Tente manter a mão visível mesmo ao tocar o rosto.' : ''}`);
   }
 
   // 6. Integridade de Coordenadas
