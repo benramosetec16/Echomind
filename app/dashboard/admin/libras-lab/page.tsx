@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/utils/supabase/client';
 import { getUserRole, type UserRole } from '@/utils/roles';
@@ -61,7 +61,11 @@ export default function LibrasLabPage() {
   // Gravação & Captura Temporal
   const [isRecording, setIsRecording] = useState(false);
   const [recordingDurationMs, setRecordingDurationMs] = useState(0);
+  // recordedFramesCount é atualizado via ref durante a gravação (25x/seg)
+  // e refletido no state apenas ao finalizar ou 1x/seg — evita 25 re-renders/seg
   const [recordedFramesCount, setRecordedFramesCount] = useState(0);
+  const recordedFramesCountRef = useRef(0);
+  const frameCountFlushTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [activeTab, setActiveTab] = useState<'capture' | 'dataset' | 'classes'>('capture');
 
   // Amostra Atual (recém-gravada ou em inspeção)
@@ -201,6 +205,15 @@ export default function LibrasLabPage() {
     loadData();
   }, [loadData]);
 
+  // Cleanup do timer de flush do contador de frames ao desmontar a página
+  useEffect(() => {
+    return () => {
+      if (frameCountFlushTimerRef.current) {
+        clearInterval(frameCountFlushTimerRef.current);
+      }
+    };
+  }, []);
+
   // Exibe notificação temporária
   const showFeedback = (type: 'success' | 'error' | 'info', message: string) => {
     setFeedbackNotice({ type, message });
@@ -223,27 +236,56 @@ export default function LibrasLabPage() {
       return;
     }
 
+    // Zera o contador via ref (sem re-render) e inicia flush a cada 500ms
+    recordedFramesCountRef.current = 0;
     setRecordedFramesCount(0);
     setRecordingDurationMs(0);
+
+    if (frameCountFlushTimerRef.current) clearInterval(frameCountFlushTimerRef.current);
+    frameCountFlushTimerRef.current = setInterval(() => {
+      setRecordedFramesCount(recordedFramesCountRef.current);
+    }, 500);
+
     setIsRecording(true);
   };
 
   const stopRecording = () => {
     setIsRecording(false);
+    if (frameCountFlushTimerRef.current) {
+      clearInterval(frameCountFlushTimerRef.current);
+      frameCountFlushTimerRef.current = null;
+    }
+    // Flush final do count
+    setRecordedFramesCount(recordedFramesCountRef.current);
   };
 
-  const handleFrameCaptured = (_frame: TemporalFrame) => {
-    setRecordedFramesCount((prev) => prev + 1);
-  };
+  // Callback estável com useCallback — não é recriado a cada render da página
+  const handleFrameCaptured = useCallback((_frame: TemporalFrame) => {
+    // Incrementa apenas o ref — zero setState aqui — zero re-renders durante gravação
+    recordedFramesCountRef.current += 1;
+  }, []);
 
   // Quando a captura é finalizada pela câmera
-  const handleRecordingComplete = (frames: TemporalFrame[], durationMs: number) => {
-    if (frames.length === 0 || !selectedClass) return;
+  // useCallback com [] — selectedClass e participant lidos via ref para manter estabilidade
+  const selectedClassRef = useRef(selectedClass);
+  const participantRef = useRef(participant);
+  // Mantém as refs atualizadas sem recriar o callback
+  selectedClassRef.current = selectedClass;
+  participantRef.current = participant;
+
+  const handleRecordingComplete = useCallback((frames: TemporalFrame[], durationMs: number) => {
+    const cls = selectedClassRef.current;
+    const part = participantRef.current;
+    if (frames.length === 0 || !cls) return;
+
+    // Flush final do contador de frames
+    setRecordedFramesCount(frames.length);
+    setRecordingDurationMs(durationMs);
 
     // Avaliação automática de qualidade técnica
     const qualityMetrics = evaluateSampleQuality({
       frames,
-      selectedClass,
+      selectedClass: cls,
       minFrames: 15,
       minDurationMs: 400,
       maxDurationMs: 12000,
@@ -256,10 +298,10 @@ export default function LibrasLabPage() {
     const newSample: LibrasSample = {
       id: sampleId,
       formatVersion: '1.0.0',
-      classId: selectedClass.id,
-      className: selectedClass.name,
-      classGloss: selectedClass.gloss,
-      participant: { ...participant },
+      classId: cls.id,
+      className: cls.name,
+      classGloss: cls.gloss,
+      participant: { ...part },
       metadata: {
         createdAt: new Date().toISOString(),
         durationMs,
@@ -278,7 +320,7 @@ export default function LibrasLabPage() {
 
     setActiveSample(newSample);
     setPreviewOpen(true);
-  };
+  }, []);
 
   // 4. Salvar ou Descartar Amostra
   const handleSaveActiveSample = async (forcedStatus?: ReviewStatus) => {
