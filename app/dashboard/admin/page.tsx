@@ -2,6 +2,7 @@
 
 import { motion, AnimatePresence } from 'framer-motion';
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { createClient } from '../../../utils/supabase/client';
 import TopBar from '../../components/TopBar';
 import PageTransition from '../../components/PageTransition';
@@ -266,6 +267,41 @@ export default function AdminDashboard() {
                 <span className="text-[11px] text-on-surface-variant opacity-50 uppercase tracking-wider">{stat.sub}</span>
               </motion.div>
             ))}
+          </section>
+
+          {/* EchoMind Libras Lab Banner */}
+          <section className="max-w-[1200px] mx-auto mb-10">
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.45 }}
+              className="aetheric-glass rounded-[32px] p-6 border border-emerald-500/30 bg-emerald-950/20 flex flex-col md:flex-row items-start md:items-center justify-between gap-4"
+            >
+              <div className="flex items-center gap-4">
+                <div className="w-12 h-12 rounded-2xl bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+                  <span className="material-symbols-outlined text-2xl">sign_language</span>
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] uppercase tracking-widest font-bold text-emerald-400 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20">
+                      Módulo de Acessibilidade
+                    </span>
+                    <span className="text-[10px] text-on-surface-variant font-mono">Fase 1: Dataset Real</span>
+                  </div>
+                  <h3 className="text-lg font-light text-on-surface mt-1">EchoMind Libras Lab</h3>
+                  <p className="text-xs text-on-surface-variant max-w-xl">
+                    Ambiente restrito de coleta, rotulagem e validação cinemática de sinais em Libras para pesquisa e treinamento de IA.
+                  </p>
+                </div>
+              </div>
+              <Link
+                href="/dashboard/admin/libras-lab"
+                className="px-5 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-neutral-950 text-xs font-bold rounded-2xl transition-all shadow-lg shadow-emerald-500/20 flex items-center gap-2 shrink-0"
+              >
+                <span>Acessar Libras Lab</span>
+                <span className="material-symbols-outlined text-sm">arrow_forward</span>
+              </Link>
+            </motion.div>
           </section>
 
           {/* Institutions Management */}

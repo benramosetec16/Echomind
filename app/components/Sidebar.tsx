@@ -54,6 +54,7 @@ const navByRole: Record<UserRole, { icon: string; label: string; href: string }[
   ],
   administrador: [
     { icon: 'waves', label: 'Controle', href: '/dashboard/admin' },
+    { icon: 'sign_language', label: 'Libras Lab', href: '/dashboard/admin/libras-lab' },
     { icon: 'group', label: 'Usuários', href: '/dashboard/admin' },
     { icon: 'auto_awesome', label: 'Refletir', href: '/dashboard/checkin' },
     { icon: 'spa', label: 'Harmonia', href: '/dashboard/alerts' },
@@ -122,6 +123,7 @@ const mobileNavSecondary: Record<UserRole, { icon: string; label: string; href: 
     { icon: 'meeting_room', label: 'Salas', href: '/dashboard/institution' },
   ],
   administrador: [
+    { icon: 'sign_language', label: 'Libras Lab', href: '/dashboard/admin/libras-lab' },
     { icon: 'spa', label: 'Harmonia', href: '/dashboard/alerts' },
     { icon: 'corporate_fare', label: 'Institucional', href: '/dashboard/institution' },
   ],
