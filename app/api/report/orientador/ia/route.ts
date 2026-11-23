@@ -108,7 +108,10 @@ Não cite dados individuais. Retorne APENAS um objeto JSON válido, no seguinte 
 }`;
 
     const parsed = await callGroqJson({
-      messages: [{ role: 'system', content: systemPrompt }],
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: 'Gere o relatório em JSON com base nos dados fornecidos.' }
+      ],
       temperature: 0.2,
       max_tokens: 1500,
     });

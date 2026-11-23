@@ -58,7 +58,10 @@ Retorne APENAS JSON no formato:
 }`;
 
     const analise = await callGroqJson({
-      messages: [{ role: "system", content: systemPrompt }],
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: "Analise os dados biométricos e retorne o JSON solicitado." }
+      ],
       temperature: 0.2,
       max_tokens: 1000,
     });

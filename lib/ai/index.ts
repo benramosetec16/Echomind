@@ -145,9 +145,23 @@ export async function callAI(options: AIRequestOptions): Promise<string> {
     headers['X-Title'] = 'EchoMind';
   }
 
+  // Garantir que sempre haja pelo menos uma mensagem de usuário para provedores como Gemini
+  let sanitizedMessages = (options.messages || []).map((m) => ({
+    role: m.role,
+    content: typeof m.content === 'string' && m.content.trim().length > 0 ? m.content : 'Continuar processamento.',
+  }));
+
+  const hasUser = sanitizedMessages.some((m) => m.role === 'user');
+  if (!hasUser) {
+    sanitizedMessages.push({
+      role: 'user',
+      content: 'Processe as diretrizes fornecidas e gere a análise/relatório solicitado estritamente no formato esperado.',
+    });
+  }
+
   const payload: any = {
     model: config.model,
-    messages: options.messages,
+    messages: sanitizedMessages,
     temperature: options.temperature ?? 0.2,
   };
 

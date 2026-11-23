@@ -129,7 +129,10 @@ Gere um JSON estrito no formato:
 }`;
 
         const parsed: any = await callAIJson({
-          messages: [{ role: 'system', content: prompt }],
+          messages: [
+            { role: 'system', content: prompt },
+            { role: 'user', content: 'Gere os insights em JSON com base nos dados fornecidos.' }
+          ],
           temperature: 0.3,
           max_tokens: 800,
         });
@@ -255,7 +258,10 @@ Não cite dados individuais. Retorne APENAS um objeto JSON válido, no seguinte 
 }`;
 
     const parsed: any = await callAIJson({
-      messages: [{ role: 'system', content: systemPrompt }],
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: 'Gere o relatório institucional em JSON com base nos dados fornecidos.' }
+      ],
       temperature: 0.2,
       max_tokens: 1500,
     });
