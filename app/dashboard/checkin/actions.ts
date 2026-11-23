@@ -1,7 +1,7 @@
 'use server'
 
 import { createClient } from '../../../utils/supabase/server'
-import Groq from 'groq-sdk'
+import { callAIJson } from '@/lib/ai'
 
 // Helper to calculate sentiment dots (1 to 5) based on valence (0 to 100)
 function calculateDots(valence: number): number {
@@ -50,49 +50,41 @@ export async function transmitAura(payload: { valenceValue: number; texture: str
     journalTag: getFallbackMetadata(payload.valenceValue, payload.texture).tag
   };
 
-  // 1. Try Groq AI analysis if API key exists
-  const apiKey = process.env.GROQ_API_KEY;
-  if (apiKey) {
-    try {
-      const groq = new Groq({ apiKey });
-      const prompt = `
-        You are the Analytical Intelligence of Echomind, a pragmatic emotional tracking system.
-        The user just checked in with the following aura:
-        - Valence (0 to 100): ${payload.valenceValue}
-        - Texture: ${payload.texture}
-        - Thoughts: "${payload.thoughts || 'Silent transmission'}"
-        
-        Gere uma análise objetiva, direta e analítica (máximo de 2 frases) refletindo o estado atual do usuário. Não seja poético. Seja prático. Em português do Brasil.
-        Também gere um título curto e objetivo (máximo 4 palavras) e uma tag de sentimento de uma única palavra. Em português do Brasil.
-        
-        Responda APENAS com um objeto JSON válido neste formato:
-        {
-          "insight": "Sua reflexão objetiva aqui.",
-          "journalTitle": "Título aqui",
-          "journalTag": "TagAqui"
-        }
-      `;
-
-      const chatCompletion = await groq.chat.completions.create({
-        messages: [
-          { role: 'system', content: 'You only reply in valid JSON.' },
-          { role: 'user', content: prompt }
-        ],
-        model: 'openai/gpt-oss-20b',
-        temperature: 0.7,
-        
-      });
-
-      const aiResponse = chatCompletion.choices[0]?.message?.content;
-      if (aiResponse) {
-        const parsed = JSON.parse(aiResponse);
-        if (parsed.insight) aiResult.insight = parsed.insight;
-        if (parsed.journalTitle) aiResult.journalTitle = parsed.journalTitle;
-        if (parsed.journalTag) aiResult.journalTag = parsed.journalTag;
+  // 1. Try AI analysis if API key exists
+  try {
+    const prompt = `
+      You are the Analytical Intelligence of Echomind, a pragmatic emotional tracking system.
+      The user just checked in with the following aura:
+      - Valence (0 to 100): ${payload.valenceValue}
+      - Texture: ${payload.texture}
+      - Thoughts: "${payload.thoughts || 'Silent transmission'}"
+      
+      Gere uma análise objetiva, direta e analítica (máximo de 2 frases) refletindo o estado atual do usuário. Não seja poético. Seja prático. Em português do Brasil.
+      Também gere um título curto e objetivo (máximo 4 palavras) e uma tag de sentimento de uma única palavra. Em português do Brasil.
+      
+      Responda APENAS com um objeto JSON válido neste formato:
+      {
+        "insight": "Sua reflexão objetiva aqui.",
+        "journalTitle": "Título aqui",
+        "journalTag": "TagAqui"
       }
-    } catch (aiErr) {
-      console.warn('Groq AI call failed or timed out, using fallback metadata:', aiErr);
+    `;
+
+    const parsed: any = await callAIJson({
+      messages: [
+        { role: 'system', content: 'You only reply in valid JSON.' },
+        { role: 'user', content: prompt }
+      ],
+      temperature: 0.7,
+    });
+
+    if (parsed) {
+      if (parsed.insight) aiResult.insight = parsed.insight;
+      if (parsed.journalTitle) aiResult.journalTitle = parsed.journalTitle;
+      if (parsed.journalTag) aiResult.journalTag = parsed.journalTag;
     }
+  } catch (aiErr) {
+    console.warn('AI call failed or timed out, using fallback metadata:', aiErr);
   }
 
   // 2. ALWAYS Save to Supabase (Journal & Checkin & Biometric Logs must NEVER fail)

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { Groq } from 'groq-sdk';
+import { callGroqJson } from '@/lib/ai/groq';
 import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
 import { createAdminClient } from '@/utils/supabase/admin';
@@ -8,17 +8,11 @@ export const maxDuration = 60;
 
 export async function POST(req: Request) {
   try {
-    const apiKey = process.env.GROQ_API_KEY;
-    if (!apiKey) {
-      return NextResponse.json({ error: 'A chave da API Groq não está configurada (.env).' }, { status: 500 });
-    }
-
     const { orientadorId } = await req.json();
     if (!orientadorId) {
       return NextResponse.json({ error: 'orientadorId não fornecido.' }, { status: 400 });
     }
 
-    const groq = new Groq({ apiKey });
     const cookieStore = await cookies();
     const supabase = createServerClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -113,31 +107,29 @@ Não cite dados individuais. Retorne APENAS um objeto JSON válido, no seguinte 
   "nivel_alerta_geral": "Baixo"
 }`;
 
-    const chatCompletion = await groq.chat.completions.create({
+    const parsed = await callGroqJson({
       messages: [{ role: 'system', content: systemPrompt }],
-      model: 'openai/gpt-oss-20b',
-      
       temperature: 0.2,
       max_tokens: 1500,
     });
 
-    const responseContent = chatCompletion.choices[0]?.message?.content || '{}';
-    const parsed = JSON.parse(responseContent);
-
     const sanitizedReport = {
-      resumo_executivo: parsed.resumo_executivo || 'Análise consolidada da atmosfera dos alunos supervisionados.',
-      nivel_alerta_geral: parsed.nivel_alerta_geral || 'Baixo',
-      pontos_positivos: Array.isArray(parsed.pontos_positivos) ? parsed.pontos_positivos : ['Engajamento satisfatório.'],
-      pontos_criticos: Array.isArray(parsed.pontos_criticos) ? parsed.pontos_criticos : ['Sem pontos críticos urgentes.'],
-      areas_atencao: Array.isArray(parsed.areas_atencao) ? parsed.areas_atencao : ['Monitoramento de mudanças bruscas de humor.'],
-      recomendacoes_preventivas: Array.isArray(parsed.recomendacoes_preventivas) ? parsed.recomendacoes_preventivas : ['Manter canal aberto de comunicação.'],
-      estrategias_institucionais: Array.isArray(parsed.estrategias_institucionais) ? parsed.estrategias_institucionais : ['Reforço no acompanhamento próximo.'],
+      resumo_executivo: parsed?.resumo_executivo || 'Análise consolidada da atmosfera dos alunos supervisionados.',
+      nivel_alerta_geral: parsed?.nivel_alerta_geral || 'Baixo',
+      pontos_positivos: Array.isArray(parsed?.pontos_positivos) ? parsed.pontos_positivos : ['Engajamento satisfatório.'],
+      pontos_criticos: Array.isArray(parsed?.pontos_criticos) ? parsed.pontos_criticos : ['Sem pontos críticos urgentes.'],
+      areas_atencao: Array.isArray(parsed?.areas_atencao) ? parsed.areas_atencao : ['Monitoramento de mudanças bruscas de humor.'],
+      recomendacoes_preventivas: Array.isArray(parsed?.recomendacoes_preventivas) ? parsed.recomendacoes_preventivas : ['Manter canal aberto de comunicação.'],
+      estrategias_institucionais: Array.isArray(parsed?.estrategias_institucionais) ? parsed.estrategias_institucionais : ['Reforço no acompanhamento próximo.'],
     };
 
     return NextResponse.json(sanitizedReport);
   } catch (error: any) {
-    console.error('Orientador Report IA API Error:', error);
-    return NextResponse.json({ error: error.message || 'Erro desconhecido ao gerar relatório IA.' }, { status: 500 });
+    console.error('Orientador Report IA API Error:', error?.message || error);
+    return NextResponse.json(
+      { error: error?.message || 'Erro desconhecido ao gerar relatório IA.', code: error?.code || 'ORIENTADOR_AI_ERROR' },
+      { status: error?.status || 500 }
+    );
   }
 }
 

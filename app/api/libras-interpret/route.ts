@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { Groq } from 'groq-sdk';
+import { resolveAIConfig } from '@/lib/ai';
 
 export const maxDuration = 30;
 
@@ -29,29 +29,18 @@ export type LibrasResponse = LibrasSuccessResponse | LibrasErrorResponse;
 // ─── GET — Diagnostic endpoint ───────────────────────────────────────────────
 
 export async function GET() {
-  const apiKey = process.env.GROQ_API_KEY;
-  if (!apiKey) {
-    return NextResponse.json({
-      status: 'offline',
-      message: 'GROQ_API_KEY não configurada (o reconhecimento principal opera localmente no navegador)',
-    });
-  }
   try {
-    const res = await fetch('https://api.groq.com/openai/v1/models', {
-      headers: { Authorization: `Bearer ${apiKey}` },
-    });
-    const data = await res.json();
-    const models = (data.data ?? []).map((m: any) => m.id).sort();
+    const config = resolveAIConfig();
     return NextResponse.json({
       status: 'online',
-      totalModels: models.length,
-      availableModels: models,
+      provider: config.provider,
+      model: config.model,
     });
-  } catch (e: any) {
-    return NextResponse.json(
-      { status: 'error', message: e?.message || 'Falha ao conectar à API externa' },
-      { status: 200 }
-    );
+  } catch (err: any) {
+    return NextResponse.json({
+      status: 'offline',
+      message: 'Nenhum provedor de IA configurado (o reconhecimento principal opera localmente no navegador)',
+    });
   }
 }
 
@@ -71,13 +60,13 @@ export async function POST(request: Request) {
       });
     }
 
-    // Optional Groq semantic contextualizer if API key exists
-    const apiKey = process.env.GROQ_API_KEY;
-    if (!apiKey) {
+    try {
+      resolveAIConfig();
+    } catch {
       return NextResponse.json<LibrasErrorResponse>({
         success: false,
         errorType: 'NO_AI_MODEL',
-        message: 'GROQ_API_KEY não configurada no servidor',
+        message: 'Serviço de IA não configurado no servidor',
       });
     }
 

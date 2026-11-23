@@ -8,7 +8,7 @@ import type {
   ProtectEntryType,
   ProtectStatus,
 } from '@/lib/protect/types';
-import Groq from 'groq-sdk';
+import { callAIJson } from '@/lib/ai';
 
 /**
  * Cria uma nova solicitação Protect.
@@ -64,11 +64,9 @@ export async function createProtectRequest(payload: {
   let aiSummary: string | null = null;
   let isUrgentAI = payload.isUrgent ?? false;
 
-  const apiKey = process.env.GROQ_API_KEY;
-  if (apiKey && payload.reportText && payload.reportText.trim().length > 20) {
+  if (payload.reportText && payload.reportText.trim().length > 20) {
     try {
-      const groq = new Groq({ apiKey });
-      const completion = await groq.chat.completions.create({
+      const parsed: any = await callAIJson({
         messages: [
           {
             role: 'system',
@@ -95,14 +93,10 @@ Responda APENAS com JSON válido:
             content: `Relato: "${payload.reportText}"`,
           },
         ],
-        model: 'openai/gpt-oss-20b',
         temperature: 0.3,
-        
       });
 
-      const aiResponse = completion.choices[0]?.message?.content;
-      if (aiResponse) {
-        const parsed = JSON.parse(aiResponse);
+      if (parsed) {
         if (parsed.summary) aiSummary = parsed.summary;
         if (parsed.possible_urgency === true) isUrgentAI = true;
       }

@@ -1,16 +1,10 @@
 import { NextResponse } from 'next/server';
-import Groq from 'groq-sdk';
+import { callGroqChat } from '@/lib/ai/groq';
 import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
 
 export async function GET(request: Request) {
   try {
-    const apiKey = process.env.GROQ_API_KEY;
-    if (!apiKey) {
-      return NextResponse.json({ error: 'Chave GROQ_API_KEY não configurada.' }, { status: 500 });
-    }
-
-    const groq = new Groq({ apiKey });
     const cookieStore = await cookies();
     
     // Configurar o cliente Supabase do lado do servidor
@@ -76,13 +70,10 @@ Forneça:
 
 As respostas devem ser informativas, empáticas e não devem fornecer diagnóstico médico. Formate a resposta usando Markdown, separando cada uma das 4 seções com cabeçalhos "### 1. Interpretação geral" etc. Seja conciso, mas com um tom futurista e focado no bem-estar.`;
 
-    const chatCompletion = await groq.chat.completions.create({
+    const analysis = await callGroqChat({
       messages: [{ role: 'user', content: prompt }],
-      model: 'openai/gpt-oss-20b',
       temperature: 0.5,
     });
-
-    const analysis = chatCompletion.choices[0]?.message?.content || 'Não foi possível gerar análise no momento.';
 
     if (analysis && analysis !== 'Não foi possível gerar análise no momento.') {
       // Save the diagnosis to biometric_logs
@@ -100,8 +91,11 @@ As respostas devem ser informativas, empáticas e não devem fornecer diagnósti
     return NextResponse.json({ analysis });
 
   } catch (error: any) {
-    console.error('Erro na análise biométrica:', error);
-    return NextResponse.json({ error: error.message || 'Erro interno no servidor' }, { status: 500 });
+    console.error('Erro na análise biométrica:', error?.message || error);
+    return NextResponse.json(
+      { error: error?.message || 'Erro interno no servidor', code: error?.code || 'BIOMETRICS_ERROR' },
+      { status: error?.status || 500 }
+    );
   }
 }
 

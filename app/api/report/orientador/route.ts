@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/utils/supabase/server';
 import { createAdminClient } from '@/utils/supabase/admin';
-import { Groq } from 'groq-sdk';
+import { callAIJson } from '@/lib/ai';
 
 export const maxDuration = 60;
 
@@ -117,10 +117,8 @@ export async function GET() {
       ],
     };
 
-    const apiKey = process.env.GROQ_API_KEY;
-    if (apiKey && students.length > 0) {
+    if (students.length > 0) {
       try {
-        const groq = new Groq({ apiKey });
         const prompt = `Você é o EchoMind AI auxiliando o Orientador Escolar ${orientadorName}.
 Resumo da Turma:
 - Total Alunos Monitorados: ${students.length}
@@ -134,24 +132,20 @@ Gere um JSON estrito:
   "recommendations": ["recomendação 1", "recomendação 2"]
 }`;
 
-        const chatCompletion = await groq.chat.completions.create({
+        const parsed: any = await callAIJson({
           messages: [{ role: 'system', content: prompt }],
-          model: 'openai/gpt-oss-20b',
-          
           temperature: 0.3,
           max_tokens: 600,
         });
 
-        const raw = chatCompletion.choices[0]?.message?.content;
-        if (raw) {
-          const parsed = JSON.parse(raw);
+        if (parsed) {
           aiSummary = {
             executiveSummary: parsed.executiveSummary || aiSummary.executiveSummary,
             recommendations: Array.isArray(parsed.recommendations) ? parsed.recommendations : aiSummary.recommendations,
           };
         }
       } catch (e) {
-        console.error('[API Report Orientador] Groq fallback:', e);
+        console.error('[API Report Orientador] AI fallback:', e);
       }
     }
 

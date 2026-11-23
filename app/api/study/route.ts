@@ -1,15 +1,9 @@
 import { NextResponse } from 'next/server';
-import Groq from 'groq-sdk';
+import { callGroqJson } from '@/lib/ai/groq';
 import { createClient } from '@/utils/supabase/server';
 
 export async function POST(request: Request) {
   try {
-    const apiKey = process.env.GROQ_API_KEY;
-    if (!apiKey) {
-      return NextResponse.json({ error: 'A chave GROQ_API_KEY não está configurada.' }, { status: 500 });
-    }
-
-    const groq = new Groq({ apiKey });
     const { action, content, context } = await request.json();
 
     if (!action || !content) {
@@ -102,30 +96,13 @@ Não inclua nenhuma introdução ou texto fora do JSON. Certifique-se de que o c
 
     const userMessage = context ? `Contexto anterior: ${context}\n\nSolicitação/Conteúdo atual: ${content}` : `Solicitação/Conteúdo: ${content}`;
 
-    const chatCompletion = await groq.chat.completions.create({
+    const parsed = await callGroqJson({
       messages: [
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userMessage }
       ],
-      model: 'openai/gpt-oss-20b',
       temperature: 0.4,
-      
     });
-
-    const responseContent = chatCompletion.choices[0]?.message?.content;
-    
-    if (!responseContent) {
-      throw new Error("Resposta vazia da IA");
-    }
-
-    let parsed;
-    try {
-      const clean = responseContent.replace(/```json/gi, '').replace(/```/g, '').trim();
-      const match = clean.match(/\{[\s\S]*\}/);
-      parsed = JSON.parse(match ? match[0] : clean);
-    } catch {
-      throw new Error("Não foi possível interpretar a resposta da IA.");
-    }
 
     // Consulta aos vídeos recomendados
     
@@ -147,8 +124,11 @@ Não inclua nenhuma introdução ou texto fora do JSON. Certifique-se de que o c
     return NextResponse.json({ ...parsed, videos });
 
   } catch (error: any) {
-    console.error('Erro no módulo de estudos:', error);
-    return NextResponse.json({ error: 'Ocorreu um erro ao processar sua solicitação.' }, { status: 500 });
+    console.error('Erro no módulo de estudos:', error?.message || error);
+    return NextResponse.json(
+      { error: error?.message || 'Ocorreu um erro ao processar sua solicitação.', code: error?.code || 'STUDY_AI_ERROR' },
+      { status: error?.status || 500 }
+    );
   }
 }
 

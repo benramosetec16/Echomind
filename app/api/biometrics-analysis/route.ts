@@ -1,16 +1,10 @@
 import { NextResponse } from 'next/server';
-import { Groq } from 'groq-sdk';
+import { callGroqJson } from '@/lib/ai/groq';
 import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
 
 export async function POST(req: Request) {
   try {
-    const apiKey = process.env.GROQ_API_KEY;
-    if (!apiKey) {
-      return NextResponse.json({ error: "A chave da API Groq não está configurada (.env)." }, { status: 500 });
-    }
-
-    const groq = new Groq({ apiKey });
     const cookieStore = await cookies();
     const supabase = createServerClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -63,33 +57,19 @@ Retorne APENAS JSON no formato:
   "nivel_risco": "Baixo" // Pode ser: Baixo, Moderado, Elevado ou Crítico, baseado no histórico, jamais num único pico.
 }`;
 
-    const chatCompletion = await groq.chat.completions.create({
+    const analise = await callGroqJson({
       messages: [{ role: "system", content: systemPrompt }],
-      model: "openai/gpt-oss-20b",
       temperature: 0.2,
       max_tokens: 1000,
     });
 
-    const responseContent = chatCompletion.choices[0]?.message?.content || "{}";
-    let analise;
-    try {
-      const clean = responseContent.replace(/```json/gi, '').replace(/```/g, '').trim();
-      const match = clean.match(/\{[\s\S]*\}/);
-      analise = JSON.parse(match ? match[0] : clean);
-    } catch (e) {
-      analise = { 
-        resumo: "Erro ao interpretar resposta da IA.", 
-        tendencias: "Indefinido", 
-        fatores_atencao: [], 
-        recomendacoes: [], 
-        nivel_risco: "Baixo" 
-      };
-    }
-
     return NextResponse.json(analise);
   } catch (error: any) {
-    console.error("Biometrics AI Analysis Error:", error.message);
-    return NextResponse.json({ error: "Erro ao gerar a análise. Tente novamente em instantes." }, { status: 500 });
+    console.error("Biometrics AI Analysis Error:", error?.message || error);
+    return NextResponse.json(
+      { error: error?.message || "Erro ao gerar a análise. Tente novamente em instantes.", code: error?.code || 'BIOMETRICS_AI_ERROR' },
+      { status: error?.status || 500 }
+    );
   }
 }
 

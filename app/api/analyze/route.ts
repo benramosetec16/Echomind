@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { Groq } from 'groq-sdk';
+import { callGroqJson } from '@/lib/ai/groq';
 import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
 
@@ -16,16 +16,6 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
-
-    const apiKey = process.env.GROQ_API_KEY;
-    if (!apiKey) {
-      return NextResponse.json(
-        { error: 'GROQ_API_KEY não está configurada no servidor.' },
-        { status: 500 }
-      );
-    }
-
-    const groq = new Groq({ apiKey });
     
     // Obter histórico do usuário usando Supabase
     const cookieStore = await cookies();
@@ -107,38 +97,21 @@ Retorne APENAS um objeto JSON válido no formato exato:
 }
 Os níveis (estresse, energia, motivacao) devem ser de 0 a 10.`;
 
-    const chatCompletion = await groq.chat.completions.create({
+    const analise = await callGroqJson({
       messages: [
         { role: 'system', content: systemPrompt },
         { role: 'user', content: 'Gere a análise em JSON com base nos dados fornecidos.' },
       ],
-      model: 'openai/gpt-oss-20b',
-      
       temperature: 0.2,
     });
-
-    const responseContent = chatCompletion.choices[0]?.message?.content;
-
-    if (!responseContent) {
-      throw new Error('Resposta vazia recebida do Groq.');
-    }
-
-    let analise;
-    try {
-      const clean = responseContent.replace(/```json/gi, '').replace(/```/g, '').trim();
-      const match = clean.match(/\{[\s\S]*\}/);
-      analise = JSON.parse(match ? match[0] : clean);
-    } catch {
-      throw new Error('Não foi possível interpretar a resposta da IA. Tente novamente.');
-    }
 
     return NextResponse.json(analise, { status: 200 });
 
   } catch (error: any) {
-    console.error('Erro na rota /api/analyze:', error);
+    console.error('Erro na rota /api/analyze:', error?.message || error);
     return NextResponse.json(
-      { error: error.message || 'Erro interno no servidor' },
-      { status: 500 }
+      { error: error?.message || 'Erro interno no servidor', code: error?.code || 'AI_ERROR' },
+      { status: error?.status || 500 }
     );
   }
 }
