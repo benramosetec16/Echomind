@@ -1,9 +1,13 @@
 /**
  * EchoMind AI Universal Provider Service
  * Suporta automaticamente:
- * - Google Gemini (aistudio.google.com / chave AIzaSy...)
+ * - Google Gemini (aistudio.google.com / chave AQ. ou AIzaSy...)
  * - Groq Cloud (console.groq.com / chave gsk_...)
  * - OpenRouter / OpenAI (chave sk-or-... ou sk-...)
+ *
+ * Resiliência:
+ * - Retry automático (1x, 1.5s delay) em 503 / 429
+ * - Fallback automático de modelo Gemini se 503 persistir
  */
 
 export interface AIMessage {
@@ -126,14 +130,68 @@ export function extractJson<T = any>(content: string): T {
 }
 
 /**
+ * Modelos Gemini para fallback automático em caso de 503/429.
+ * Ordem: mais rápido/barato primeiro, depois alternativas.
+ */
+const GEMINI_FALLBACK_MODELS = [
+  'gemini-3.5-flash-lite',
+  'gemini-3.5-flash',
+  'gemini-3.6-flash',
+  'gemini-3.7-flash',
+];
+
+/**
+ * Aguarda ms milissegundos (usado no retry).
+ */
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Faz uma única tentativa de chamada HTTP à API do provedor.
+ * Retorna { ok, status, data } sem lançar exceção para 503/429.
+ */
+async function fetchAIOnce(
+  endpoint: string,
+  headers: Record<string, string>,
+  payload: any,
+  timeoutMs: number
+): Promise<{ ok: boolean; status: number; body: any }> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    clearTimeout(timeoutId);
+
+    let body: any = {};
+    try { body = await response.json(); } catch { body = { message: response.statusText }; }
+
+    return { ok: response.ok, status: response.status, body };
+  } catch (err: any) {
+    clearTimeout(timeoutId);
+    if (err.name === 'AbortError' || err.message?.includes('aborted')) {
+      const e: any = new Error('Tempo limite excedido na resposta da IA. Tente novamente.');
+      e.status = 504;
+      e.code = 'TIMEOUT';
+      throw e;
+    }
+    throw err;
+  }
+}
+
+/**
  * Executa a chamada à API de IA configurada com suporte a Gemini, Groq e OpenAI.
+ * Para Gemini: faz retry automático (1x, 1.5s) em 503/429 e fallback de modelo.
  */
 export async function callAI(options: AIRequestOptions): Promise<string> {
   const config = resolveAIConfig(options.model);
   const timeoutMs = options.timeoutMs || 30000;
-
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -145,10 +203,12 @@ export async function callAI(options: AIRequestOptions): Promise<string> {
     headers['X-Title'] = 'EchoMind';
   }
 
-  // Garantir que sempre haja pelo menos uma mensagem de usuário para provedores como Gemini
-  let sanitizedMessages = (options.messages || []).map((m) => ({
+  // Garantir que sempre haja pelo menos uma mensagem de usuário
+  const sanitizedMessages = (options.messages || []).map((m) => ({
     role: m.role,
-    content: typeof m.content === 'string' && m.content.trim().length > 0 ? m.content : 'Continuar processamento.',
+    content: typeof m.content === 'string' && m.content.trim().length > 0
+      ? m.content
+      : 'Continuar processamento.',
   }));
 
   const hasUser = sanitizedMessages.some((m) => m.role === 'user');
@@ -159,84 +219,88 @@ export async function callAI(options: AIRequestOptions): Promise<string> {
     });
   }
 
-  const payload: any = {
-    model: config.model,
+  const basePayload: any = {
     messages: sanitizedMessages,
     temperature: options.temperature ?? 0.2,
   };
 
   if (options.max_tokens) {
-    payload.max_tokens = options.max_tokens;
+    basePayload.max_tokens = options.max_tokens;
   }
 
   if (options.jsonMode && config.provider !== 'gemini') {
-    payload.response_format = { type: 'json_object' };
+    basePayload.response_format = { type: 'json_object' };
   }
 
-  try {
-    const response = await fetch(config.endpoint, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(payload),
-      signal: controller.signal,
-    });
+  // Para Gemini: tenta múltiplos modelos em caso de 503/429
+  const modelsToTry: string[] =
+    config.provider === 'gemini'
+      ? (() => {
+          const idx = GEMINI_FALLBACK_MODELS.indexOf(config.model);
+          return idx >= 0
+            ? [...GEMINI_FALLBACK_MODELS.slice(idx), ...GEMINI_FALLBACK_MODELS.slice(0, idx)]
+            : [config.model, ...GEMINI_FALLBACK_MODELS];
+        })()
+      : [config.model];
 
-    clearTimeout(timeoutId);
+  let lastError: any = null;
 
-    if (!response.ok) {
-      let errBody: any = {};
-      try {
-        errBody = await response.json();
-      } catch {
-        errBody = { message: response.statusText };
+  for (const model of modelsToTry) {
+    const payload = { ...basePayload, model };
+
+    // Tenta até 2 vezes por modelo (retry em 503/429)
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const result = await fetchAIOnce(config.endpoint, headers, payload, timeoutMs);
+
+      if (result.ok) {
+        const text = result.body?.choices?.[0]?.message?.content;
+        if (!text) {
+          throw new Error(`A resposta do provedor ${config.provider} (modelo: ${model}) veio vazia.`);
+        }
+        return text;
       }
 
-      const msg = errBody?.error?.message || errBody?.message || JSON.stringify(errBody);
+      const status = result.status;
+      const msg = result.body?.error?.message || result.body?.message || JSON.stringify(result.body);
 
-      if (response.status === 401) {
+      // 401 → erro permanente, não adianta tentar outro modelo
+      if (status === 401) {
         const error: any = new Error(
-          `Chave de API inválida (401) no provedor ${config.provider.toUpperCase()}. Atualize a chave da IA no .env.local e na Vercel.`
+          `Chave de API inválida (401) no provedor ${config.provider.toUpperCase()}. Atualize a chave no .env.local e na Vercel.`
         );
         error.status = 401;
         error.code = 'INVALID_API_KEY';
         throw error;
       }
 
-      if (response.status === 429) {
-        const error: any = new Error(
-          `Limite de requisições excedido (429) no provedor ${config.provider.toUpperCase()}. Tente novamente em instantes.`
-        );
-        error.status = 429;
-        error.code = 'RATE_LIMIT';
-        throw error;
+      // 404 → modelo não encontrado, tenta próximo
+      if (status === 404) {
+        lastError = new Error(`Modelo ${model} não disponível (404). Tentando alternativa...`);
+        break; // sai do loop de tentativas, vai ao próximo modelo
       }
 
+      // 503 / 429 → temporário, faz retry com delay antes de tentar próximo modelo
+      if (status === 503 || status === 429) {
+        lastError = new Error(`Erro na API de IA (${config.provider}): ${msg}`);
+        (lastError as any).status = status;
+        if (attempt < 2) {
+          await sleep(1500);
+          continue; // repete a tentativa
+        }
+        // Após 2 tentativas com esse modelo → tenta próximo
+        break;
+      }
+
+      // Qualquer outro erro → lança imediatamente
       const error: any = new Error(`Erro na API de IA (${config.provider}): ${msg}`);
-      error.status = response.status;
+      error.status = status;
       error.code = 'AI_PROVIDER_ERROR';
       throw error;
     }
-
-    const data = await response.json();
-    const text = data?.choices?.[0]?.message?.content;
-
-    if (!text) {
-      throw new Error(`A resposta do provedor ${config.provider} veio vazia.`);
-    }
-
-    return text;
-  } catch (error: any) {
-    clearTimeout(timeoutId);
-
-    if (error.name === 'AbortError' || error.message?.includes('aborted')) {
-      const err: any = new Error('Tempo limite excedido na resposta da IA. Tente novamente.');
-      err.status = 504;
-      err.code = 'TIMEOUT';
-      throw err;
-    }
-
-    throw error;
   }
+
+  // Todos os modelos falharam
+  throw lastError || new Error(`Todos os modelos Gemini estão indisponíveis no momento. Tente novamente em instantes.`);
 }
 
 /**
