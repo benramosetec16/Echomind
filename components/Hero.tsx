@@ -1,10 +1,8 @@
 'use client';
 
 import { motion } from 'framer-motion';
+import Image from 'next/image';
 import Link from 'next/link';
-import dynamic from 'next/dynamic';
-
-const Brain3D = dynamic(() => import('./Brain3D'), { ssr: false });
 
 export default function Hero() {
   return (
@@ -72,15 +70,34 @@ export default function Hero() {
           </motion.div>
         </motion.div>
 
-        {/* Right Column: 3D Brain */}
-        <motion.div 
+        {/* Right Column: EchoMind Logo */}
+        <motion.div
           className="w-full flex items-center justify-center order-1 lg:order-2"
           initial={{ opacity: 0, x: 50, scale: 0.9 }}
           animate={{ opacity: 1, x: 0, scale: 1 }}
           transition={{ duration: 1, ease: "easeOut", delay: 0.2 }}
         >
-          <div className="relative w-full max-w-[500px] lg:max-w-[700px] aspect-square">
-            <Brain3D initialStatus="neutral" />
+          <div className="relative w-full max-w-[320px] sm:max-w-[400px] lg:max-w-[500px] aspect-square flex items-center justify-center">
+            <motion.div
+              aria-hidden="true"
+              className="absolute inset-8 rounded-full bg-secondary/15 blur-[90px] pointer-events-none"
+              animate={{ scale: [1, 1.08, 1], opacity: [0.35, 0.55, 0.35] }}
+              transition={{ duration: 5, repeat: Infinity, ease: "easeInOut" }}
+            />
+            <motion.div
+              className="relative z-10 w-[78%] h-[78%] flex items-center justify-center"
+              animate={{ y: [-8, 8, -8] }}
+              transition={{ duration: 6, repeat: Infinity, ease: "easeInOut" }}
+            >
+              <Image
+                src="/echomind-logo.png"
+                alt="Logo EchoMind"
+                width={500}
+                height={500}
+                preload
+                className="w-full h-full object-contain drop-shadow-[0_0_35px_rgba(56,214,197,0.25)]"
+              />
+            </motion.div>
           </div>
         </motion.div>
 
